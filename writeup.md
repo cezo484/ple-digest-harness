@@ -28,6 +28,7 @@ empty folder.
 
 Ideas that failed are worth stating plainly. Asking the model to verify
 its own work in a separate pass changed little: the same assumed input
+survives self-review, because the same assumed input
 survives self-review, because the reviewer shares the assumption.
 Verification only helped when it re-read source files, which is grounding
 again, not introspection. Longer system prompts with domain checklists
@@ -66,12 +67,19 @@ and when files are written, not how a specific model reasons. Budget
 controls (wrap-up fraction, output caps, compaction) are likewise
 portable, though the optimal wrap-up point shifts with model speed.
 
+Transparency note: the dev-set artifacts behind this writeup are
+produced with Gemini 3.8 Flash on the Gemini API free tier, served to
+the harness through a local LiteLLM proxy under the declared model
+name, with the LLM judge on the same proxy. The submitted entry
+declares `google-cloud/gemini-3.8-flash`, so Stage 2 runs the same
+model on Google's sponsored gateway.
+
 ## 4. Efficiency and scaling
 
 Stage 2 ranks systems on the performance-cost Pareto frontier, so a
 harness that buys small score gains with large token spend loses. Our
 cost controls are structural: the digest replaces exploratory turns,
-tool output is capped, histories compact, reasoning effort is set
+tool output is capped, histories compact, and reasoning effort is set
 explicitly instead of defaulting to maximum, and the wrap-up gate stops
 verification loops that no longer change deliverables. [Figure 2:
 Dev-set score versus compute budget, with the plateau marked.] The
