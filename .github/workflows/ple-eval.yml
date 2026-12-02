@@ -106,12 +106,12 @@ jobs:
           model_list:
             - model_name: gemini-3.8-flash
               litellm_params:
-                model: gemini/gemini-3.1-flash-lite
+                model: gemini/gemini-2.5-flash-lite
                 timeout: 120
                 api_key: os.environ/GEMINI_API_KEY
             - model_name: gemini-3.8-flash-judge
               litellm_params:
-                model: gemini/gemini-3.1-flash-lite
+                model: gemini/gemini-2.5-flash-lite
                 timeout: 120
                 api_key: os.environ/GEMINI_API_KEY
           general_settings:
