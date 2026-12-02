@@ -24,7 +24,7 @@ agents:
 
 ## Layout
 
-- `submission.yaml` — model (`google-cloud/claude-opus-5-5`), install and
+- `submission.yaml` — model (`google-cloud/gemini-3.8-flash`), install and
   serve commands, non-secret settings.
 - `serve.py` — WebSocket entrypoint for serve protocol v1.
 - `harness.py` — task bridge, model client (OpenAI-compatible Chat
@@ -67,21 +67,28 @@ the artifacts you want to submit.
 
 Add secrets in GitHub under **Settings > Secrets and variables > Actions >
 New repository secret**. Never put secret values in this repository or in
-chat. For the current `google-cloud/claude-opus-5-5` entry, local and
-Actions runs need `MODEL_PROXY_URL` and `MODEL_PROXY_KEY` pointing to a
-proxy that serves the declared model name. `HF_TOKEN` is needed for the
-gated dev dataset. Judge secrets (`JUDGE_BASE_URL`, `JUDGE_API_KEY`, and
-optionally `JUDGE_MODEL`) are used for rubric-graded tasks when configured.
-`MODEL_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, and `GEMINI_API_KEY`
-are only for local own-model experiments if `model_api` is changed away
-from `google-cloud/<id>`.
+chat. Only two secrets are needed:
+
+- `GEMINI_API_KEY` — a Google AI Studio key. The workflows start a local
+  LiteLLM proxy (same pin and port as the kit's `kit/model_proxy`) backed
+  by the Gemini API instead of Vertex AI, serving the declared model name
+  `gemini-3.8-flash` and its `-judge` variant. `MODEL_PROXY_URL` is
+  `http://localhost:4000` and `MODEL_PROXY_KEY` is generated inside the
+  job, so neither is a stored secret.
+- `HF_TOKEN` — needed for the gated dev dataset.
+
+Transparency note: dev artifacts are produced on the Gemini API free
+tier through this local proxy, with the LLM judge pointed at the same
+proxy. The submitted entry declares `google-cloud/gemini-3.8-flash`;
+Stage 2 runs on Google's sponsored gateway for that same model.
 
 Quota notes: a public repository gets free standard GitHub-hosted runners,
 while a private repository consumes the account's included Actions minutes.
 Each eval job is still capped by GitHub's 6-hour job limit and roughly
 14 GB of runner disk, so run one dev task per job and keep matrix
-parallelism low. Model and judge API usage is billed by those providers,
-not by GitHub.
+parallelism low. Model and judge calls go to the Gemini API free tier,
+so daily free-tier quotas, not GitHub minutes, are the binding limit on
+dev runs.
 
 ## License
 
