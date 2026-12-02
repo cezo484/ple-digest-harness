@@ -102,22 +102,36 @@ jobs:
           echo "JUDGE_BASE_URL=http://localhost:4000/v1" >> "$GITHUB_ENV"
           echo "JUDGE_API_KEY=$MODEL_PROXY_KEY" >> "$GITHUB_ENV"
           echo "JUDGE_MODEL=gemini-3.8-flash" >> "$GITHUB_ENV"
-          cat > "$RUNNER_TEMP/ple-model-proxy.yaml" <<'YAML'
+          SELECTED_MODEL=""
+          for candidate in gemini-3.1-flash-lite gemini-3.8-flash gemini-3.7-flash gemini-3.6-flash gemini-3.5-flash gemini-3.1-flash gemini-2.5-flash-lite gemini-2.5-flash; do
+            code="$(curl -s -o /dev/null -w '%{http_code}' -H "x-goog-api-key: $GEMINI_API_KEY" -H 'Content-Type: application/json' -d '{"contents":[{"parts":[{"text":"ping"}]}],"generationConfig":{"maxOutputTokens":1}}' "https://generativelanguage.googleapis.com/v1beta/models/$candidate:generateContent")" || code="000"
+            echo "Gemini candidate $candidate -> HTTP $code"
+            if [ "$code" = "200" ]; then
+              SELECTED_MODEL="$candidate"
+              break
+            fi
+          done
+          if [ -z "$SELECTED_MODEL" ]; then
+            echo "::error::no Gemini candidate model responded with HTTP 200"
+            exit 1
+          fi
+          echo "Selected Gemini model: $SELECTED_MODEL"
+          cat > "$RUNNER_TEMP/ple-model-proxy.yaml" <<YAML
           model_list:
             - model_name: gemini-3.8-flash
               litellm_params:
-                model: gemini/gemini-2.5-flash-lite
+                model: gemini/$SELECTED_MODEL
                 timeout: 120
                 api_key: os.environ/GEMINI_API_KEY
             - model_name: gemini-3.8-flash-judge
               litellm_params:
-                model: gemini/gemini-2.5-flash-lite
+                model: gemini/$SELECTED_MODEL
                 timeout: 120
                 api_key: os.environ/GEMINI_API_KEY
           general_settings:
             master_key: os.environ/MODEL_PROXY_KEY
           litellm_settings:
-            num_retries: 2
+            num_retries: 5
           YAML
           export MODEL_PROXY_KEY
           nohup uv run --no-project --python 3.11 --with 'litellm[proxy,google]==1.90.0' \
