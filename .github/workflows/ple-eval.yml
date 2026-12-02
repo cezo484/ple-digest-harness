@@ -1,0 +1,136 @@
+name: PLE eval
+
+on:
+  workflow_dispatch:
+    inputs:
+      task_ids:
+        description: Comma-separated dev task ids
+        required: true
+        default: data-center-site-model
+        type: string
+      attempts:
+        description: Max attempts per task
+        required: false
+        default: "3"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Prepare task matrix
+    runs-on: ubuntu-latest
+    outputs:
+      tasks: ${{ steps.parse.outputs.tasks }}
+    steps:
+      - name: Parse task ids
+        id: parse
+        shell: bash
+        env:
+          TASK_IDS: ${{ inputs.task_ids }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import sys
+
+          raw = os.environ.get("TASK_IDS", "")
+          tasks = [item.strip() for item in re.split(r"[,\s]+", raw) if item.strip()]
+          if not tasks:
+              sys.exit("No task ids provided")
+
+          seen = set()
+          unique = []
+          for task in tasks:
+              if task not in seen:
+                  seen.add(task)
+                  unique.append(task)
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"tasks={json.dumps(unique)}\n")
+          PY
+
+  eval:
+    name: Eval ${{ matrix.task }}
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        task: ${{ fromJSON(needs.prepare.outputs.tasks) }}
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      MODEL_PROXY_URL: ${{ secrets.MODEL_PROXY_URL }}
+      MODEL_PROXY_KEY: ${{ secrets.MODEL_PROXY_KEY }}
+      MODEL_API_KEY: ${{ secrets.MODEL_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      JUDGE_BASE_URL: ${{ secrets.JUDGE_BASE_URL }}
+      JUDGE_API_KEY: ${{ secrets.JUDGE_API_KEY }}
+      JUDGE_MODEL: ${{ secrets.JUDGE_MODEL }}
+    steps:
+      - name: Check out submission
+        uses: actions/checkout@v4
+
+      - name: Verify Docker and disk
+        run: |
+          docker version
+          docker info
+          df -h
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install Harbor
+        run: |
+          uv tool install harbor==0.20.0 --with websockets
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Clone PLE kit
+        run: |
+          echo "PLE_KIT_DIR=$RUNNER_TEMP/ple-kit" >> "$GITHUB_ENV"
+          git clone --depth 1 https://github.com/google-research/ple.git "$RUNNER_TEMP/ple-kit"
+
+      - name: Run dev task
+        working-directory: ${{ runner.temp }}/ple-kit
+        run: |
+          mkdir -p "$RUNNER_TEMP/ple-eval-output/${{ matrix.task }}"
+          uv run python eval/run.py "$GITHUB_WORKSPACE" \
+            --tasks "${{ matrix.task }}" \
+            --attempts "${{ inputs.attempts }}" \
+            --trials 1 \
+            --out "$RUNNER_TEMP/ple-eval-output/${{ matrix.task }}"
+
+      - name: Collect eval output
+        if: always()
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/ple-eval-output/${{ matrix.task }}"
+          if [ -d "$RUNNER_TEMP/ple-eval-output/${{ matrix.task }}" ]; then
+            cp -a "$RUNNER_TEMP/ple-eval-output/${{ matrix.task }}/." "$GITHUB_WORKSPACE/ple-eval-output/${{ matrix.task }}/"
+          fi
+
+      - name: Prune Docker
+        if: always()
+        run: |
+          docker system df || true
+          docker builder prune -af || true
+          docker image prune -af || true
+          docker container prune -f || true
+          docker volume prune -f || true
+          df -h
+
+      - name: Upload eval output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ple-eval-${{ matrix.task }}
+          path: |
+            ple-eval-output/${{ matrix.task }}
+            artifacts
+          if-no-files-found: warn
+          retention-days: 14
