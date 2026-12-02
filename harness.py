@@ -197,7 +197,7 @@ class ModelClient:
     def __init__(self):
         self.base_url = (os.environ.get("MODEL_BASE_URL") or os.environ.get("OPENAI_BASE_URL") or "").rstrip("/")
         self.api_key = os.environ.get("MODEL_API_KEY") or os.environ.get("OPENAI_API_KEY") or ""
-        self.model = os.environ.get("MODEL_NAME") or "claude-opus-5-5"
+        self.model = os.environ.get("MODEL_NAME") or "gemini-3.8-flash"
         self.reasoning_effort = os.environ.get("REASONING_EFFORT", "medium")
         proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or None
         self._client = httpx.AsyncClient(
