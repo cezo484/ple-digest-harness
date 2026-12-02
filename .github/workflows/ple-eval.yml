@@ -64,15 +64,6 @@ jobs:
         task: ${{ fromJSON(needs.prepare.outputs.tasks) }}
     env:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
-      MODEL_PROXY_URL: ${{ secrets.MODEL_PROXY_URL }}
-      MODEL_PROXY_KEY: ${{ secrets.MODEL_PROXY_KEY }}
-      MODEL_API_KEY: ${{ secrets.MODEL_API_KEY }}
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      JUDGE_BASE_URL: ${{ secrets.JUDGE_BASE_URL }}
-      JUDGE_API_KEY: ${{ secrets.JUDGE_API_KEY }}
-      JUDGE_MODEL: ${{ secrets.JUDGE_MODEL }}
     steps:
       - name: Check out submission
         uses: actions/checkout@v4
@@ -95,6 +86,51 @@ jobs:
         run: |
           echo "PLE_KIT_DIR=$RUNNER_TEMP/ple-kit" >> "$GITHUB_ENV"
           git clone --depth 1 https://github.com/google-research/ple.git "$RUNNER_TEMP/ple-kit"
+
+      - name: Start Gemini model proxy
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          if [ -z "$GEMINI_API_KEY" ]; then
+            echo "::error::GEMINI_API_KEY secret is not set"
+            exit 1
+          fi
+          MODEL_PROXY_KEY="$(openssl rand -hex 24)"
+          echo "::add-mask::$MODEL_PROXY_KEY"
+          echo "MODEL_PROXY_KEY=$MODEL_PROXY_KEY" >> "$GITHUB_ENV"
+          echo "MODEL_PROXY_URL=http://localhost:4000" >> "$GITHUB_ENV"
+          echo "JUDGE_BASE_URL=http://localhost:4000/v1" >> "$GITHUB_ENV"
+          echo "JUDGE_API_KEY=$MODEL_PROXY_KEY" >> "$GITHUB_ENV"
+          echo "JUDGE_MODEL=gemini-3.8-flash" >> "$GITHUB_ENV"
+          cat > "$RUNNER_TEMP/ple-model-proxy.yaml" <<'YAML'
+          model_list:
+            - model_name: gemini-3.8-flash
+              litellm_params:
+                model: gemini/gemini-3.8-flash
+                api_key: os.environ/GEMINI_API_KEY
+            - model_name: gemini-3.8-flash-judge
+              litellm_params:
+                model: gemini/gemini-3.8-flash
+                api_key: os.environ/GEMINI_API_KEY
+          general_settings:
+            master_key: os.environ/MODEL_PROXY_KEY
+          litellm_settings:
+            num_retries: 2
+          YAML
+          export MODEL_PROXY_KEY
+          nohup uv run --no-project --python 3.11 --with 'litellm[proxy,google]==1.90.0' \
+            litellm --config "$RUNNER_TEMP/ple-model-proxy.yaml" --host 0.0.0.0 --port 4000 \
+            > "$RUNNER_TEMP/ple-model-proxy.log" 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS -H "Authorization: Bearer $MODEL_PROXY_KEY" http://localhost:4000/v1/models > /dev/null; then
+              echo "model proxy is up"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::model proxy did not start"
+          tail -n 100 "$RUNNER_TEMP/ple-model-proxy.log" || true
+          exit 1
 
       - name: Run dev task
         working-directory: ${{ runner.temp }}/ple-kit
